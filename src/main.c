@@ -5,49 +5,6 @@
 
 #include <stdio.h>
 
-// NOTE: InitPage and DeinitPage's allocation mechanisms are changed
-// during debugging so that address sanitizer can catch any leaks (malloc and
-// free are intercepted when running with address sanitizer).
-#ifdef DEBUG_MODE
-	uint8_t *InitPage(size_t byteAmount) {
-		uint8_t *result = (uint8_t *)(malloc(byteAmount));
-		memset(result, 0, byteAmount);
-		return result;
-	}
-
-	void DeinitPage(uint8_t **bufferPointer) {
-		if(*bufferPointer == NULL) { return; }
-		free(*bufferPointer);
-		*bufferPointer = NULL;
-	}
-#else
-	uint8_t *InitPage(size_t byteAmount) {
-
-		// NOTE: POSIX version of this would be using mmap().
-		return (uint8_t *)(VirtualAlloc(
-			NULL,
-			byteAmount,
-			MEM_RESERVE | MEM_COMMIT,
-			PAGE_READWRITE));
-	}
-
-	void DeinitPage(uint8_t **bufferPointer) {
-		if(*bufferPointer == NULL) { return; }
-
-		// NOTE: POSIX version of this would be using munmap().
-		VirtualFree(*bufferPointer, 0, MEM_RELEASE);
-		*bufferPointer = NULL;
-	}
-#endif
-
-size_t BytesInPage() {
-
-	// NOTE: POSIX version of this would be using getconf().
-	SYSTEM_INFO systemInfo = { 0 };
-	GetSystemInfo(&systemInfo);
-	return (size_t)(systemInfo.dwPageSize);
-}
-
 int main() {
 
 	// NOTE: This is meant to demonstrate the usage of PageLinkedList and also
@@ -85,10 +42,8 @@ int main() {
 			TotalElementAmountOfPageLinkedList(&linkedList));
 	} DeinitPageLinkedList(&linkedList);
 
-	// TODO: Once the above works, test this part below.
-	/*
 	// NOTE: This is a test suite testing Slice.
-	linkedList = InitPageLinkedList(sizeof(uint8_t)); {
+	linkedList = InitPageLinkedList(USE_DEFAULT_CAP, sizeof(uint8_t)); {
 		for(int i = 0; i < 200000; i++) {
 
 			// NOTE: Since an element can have a maximum capacity of 255 bytes
@@ -104,14 +59,9 @@ int main() {
 			}
 		}
 
-		PageLinkedListIterator iterator = InitPageLinkedListIterator(
-			&linkedList
-		);
-
-		while(IterateNextSliceInPageLinkedList(&iterator, 1)) {
-			Slice *element = (Slice *)(
-				iterator.currentElement
-			);
+		PageLinkedListIter iter = InitPageLinkedListIter(&linkedList);
+		while(NextSliceInPageLinkedList(&iter, 1)) {
+			Slice *element = (Slice *)(iter.element);
 
 			// NOTE: This is commented out because printing all these out takes
 			// a fair bit of time, printing is slow (Thanks to Microslop!, see
@@ -119,11 +69,8 @@ int main() {
 			// printf("%d\n", element->buffer[element->bytesAmount - 1]);
 		}
 
-		// TODO: No nested comments :(. Will error obviously.
-		for(int i = 0; ...; i += 1000) {
-			Slice *element = GetSliceFromIndexForPageLinkedList(
-				&linkedList, i
-			);
+		for(int i = 0; /* ... */; i += 1000) {
+			Slice *element = GetSliceFromIndexForPageLinkedList(&linkedList, i);
 
 			if(element == NULL) { break; }
 
@@ -134,8 +81,7 @@ int main() {
 		}
 
 		SliceRef testRef = SliceIntoRef(
-			GetSliceFromIndexForPageLinkedList(&linkedList, 42)
-		);
+			GetSliceFromIndexForPageLinkedList(&linkedList, 42));
 
 		printf(
 			"Test reference from a custom size element is:\n"
@@ -146,9 +92,7 @@ int main() {
 				// NOTE: Since Slice.byteAmount encompasses the whole of the
 				// slice, including sturct properties brought in by Slice,
 				// need to be accounted for.
-				testRef.byteAmount - 1 - sizeof(Slice)
-			]
-		);
+				testRef.byteAmount - 1 - sizeof(Slice)]);
 	} DeinitPageLinkedList(&linkedList);
 
 	{
@@ -157,16 +101,15 @@ int main() {
 		printf(
 			"String \"%*s\" is %zd bytes long\n",
 
-			// REMARK: cl demands an int for whatever reason, whatever I guess.
+			// REMARK: cl demands an int for whatever reason.
 			(int)(testRef.byteAmount), testRef.buffer,
 			testRef.byteAmount
 		);
 	}
-	*/
 
 	// TODO: Test SliceBuilder.
 
-	printf("\nPress any key to exit this program's console\n");
+	printf("\nPress enter to exit this program's console.\n");
 	getchar();
 	return 0;
 }

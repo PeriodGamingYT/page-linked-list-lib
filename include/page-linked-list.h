@@ -12,19 +12,63 @@
 
 	//// Guard clauses to ensure user has given all appropriate information
 	//// needed for library to operate.
+
+	// NOTE: InitPage and DeinitPage's allocation mechanisms are changed
+	// during debugging so that address sanitizer can catch any leaks (malloc
+	// and free are intercepted when running with address sanitizer; this is
+	// not the case with VirtualAlloc/VirtualFree and mmap/munmap).
 	#ifndef PAGE_LINKED_LIST_INIT_PAGE_FUNC
-		#error "PAGE_LINKED_LIST_INIT_PAGE_FUNC isn't defined:"
-		#error "Give a method that conforms to uint8_t *funcName(size_t) that will allocate zeroed memory, preferably as a memory page."
+		#ifdef PAGE_LINKED_LIST_DEBUG_MODE
+			static uint8_t *DefaultInitPage(size_t byteAmount) {
+
+				// TODO: POSIX version of this would be using mmap().
+				return (uint8_t *)(VirtualAlloc(
+					NULL,
+					byteAmount,
+					MEM_RESERVE | MEM_COMMIT,
+					PAGE_READWRITE));
+			}
+		#else
+			static uint8_t *DefaultInitPage(size_t byteAmount) {
+				uint8_t *result = (uint8_t *)(malloc(byteAmount));
+				memset(result, 0, byteAmount);
+				return result;
+			}
+		#endif
+
+		#define PAGE_LINKED_LIST_INIT_PAGE_FUNC DefaultInitPage
 	#endif
 
 	#ifndef PAGE_LINKED_LIST_DEINIT_PAGE_FUNC
-		#error "PAGE_LINKED_LIST_DEINIT_PAGE_FUNC isn't defined:"
-		#error "Give a method that conforms to void funcName(uint8_t **) that will deallocate memory."
+		#ifdef PAGE_LINKED_LIST_DEBUG_MODE
+			static void DefaultDeinitPage(uint8_t **bufferPointer) {
+				if(*bufferPointer == NULL) { return; }
+				free(*bufferPointer);
+				*bufferPointer = NULL;
+			}
+		#else
+			static void DefaultDeinitPage(uint8_t **bufferPointer) {
+				if(*bufferPointer == NULL) { return; }
+
+				// TODO: POSIX version of this would be using munmap().
+				VirtualFree(*bufferPointer, 0, MEM_RELEASE);
+				*bufferPointer = NULL;
+			}
+		#endif
+
+		#define PAGE_LINKED_LIST_DEINIT_PAGE_FUNC DefaultDeinitPage
 	#endif
 
 	#ifndef PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC
-		#error "PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC isn't defined:"
-		#error "Give a method that conforms to size_t funcName() that will return the amount of bytes in a single page of memory."
+		static size_t DefaultBytesInPage() {
+
+			// TODO: POSIX version of this would be using getconf().
+			SYSTEM_INFO systemInfo = { 0 };
+			GetSystemInfo(&systemInfo);
+			return (size_t)(systemInfo.dwPageSize);
+		}
+
+		#define PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC DefaultBytesInPage
 	#endif
 
 
@@ -152,41 +196,6 @@
 	size_t TotalElementAmountOfPageLinkedList(PageLinkedList *);
 	uint8_t *NthElementInPageLinkedList(PageLinkedList *, size_t);
 
-	/*
-	// TODO: Check if PageLinkedListIterator needs the same bytePerElement
-	// for every page it encounters.
-	typedef struct PageLinkedListIterator {
-		PageLinkedList *linkedList;
-
-		PageCellArrayHeader *currentCellArray;
-
-		PageCell *currentCell;
-		size_t currentCellIndex;
-
-		uint8_t *currentElement;
-		size_t currentElementIndex;
-	} PageLinkedListIterator;
-
-	// TODO?: Make PageLinkedListIterator be able to iterate just on a
-	// PageCell.
-	//
-	// NOTE: Since PageLinkedListIterator doesn't hold any memory on its own,
-	// DeinitPageLinkedListIterator() isn't necessary.
-	PageLinkedListIterator InitPageLinkedListIterator(PageLinkedList *);
-
-	// NOTE: These IterateNext...() functions will only reset their relevant
-	// cell array/cell/element. Resetting any other relevant cell/element is
-	// the responsibility of the caller.
-	Bool IterateNextCellArrayInPageLinkedList(
-		PageLinkedListIterator *, size_t);
-
-	Bool IterateNextCellInPageLinkedList(PageLinkedListIterator *, size_t);
-	Bool IterateNextInPageLinkedList(PageLinkedListIterator *, size_t);
-
-	size_t GetTotalSizeForPageLinkedList(PageLinkedList *);
-	uint8_t *GetViaIndexForPageLinkedList(PageLinkedList *, size_t);
-	*/
-
 	// NOTE: If you want to use something akin to Slice but have
 	// no Slice to actually point to, you can use this. However, since
 	// SliceRef doesn't have functionality to be utilized by AddTo() type
@@ -202,7 +211,7 @@
 		// totalByteAmount != byteAmount + zeroByteAmount, nonzeroByteAmount =
 		// byteAmount - zeroByteAmount.
 		//
-		// TODO?: Bit of a bad solution, better solutions will be able to
+		// TODO?: Bit of a bad solution; better solutions will be able to
 		// better expand upon on how to copy slice refs without needing
 		// functions that require the user to remember the "type" of slice they
 		// are copying, which in some cases is not an option. But also, it will
@@ -229,10 +238,9 @@
 	// As such, ensure that they are readily available to whatever relevant
 	// functions will use them.
 	Bool AreSliceRefsEqual(SliceRef, SliceRef);
-	// SliceRef SliceIntoRef(Slice *);
+	SliceRef SliceIntoRef(Slice *);
 	SliceRef SliceRefFromCString(uint8_t *);
 
-	/*
 	// NOTE: This suite of functions below will only work if .bytesPerElement
 	// == sizeof(uint8_t).
 
@@ -242,7 +250,7 @@
 
 	// For PageLinkedList.
 	Slice *AddSliceToPageLinkedList(PageLinkedList *, size_t);
-	Bool IterateNextSliceInPageLinkedList(PageLinkedListIterator *, size_t);
+	Bool NextSliceInPageLinkedListIter(PageLinkedListIterator *, size_t);
 
 	// NOTE: Since this function can't assume that all elements will be evenly
 	// spaced out, it must go through the elements one by one and not make
@@ -253,6 +261,7 @@
 	// a slab allocator is in order too?
 	Slice *GetSliceFromIndexForPageLinkedList(PageLinkedList *, size_t);
 
+	/*
 	// NOTE: Since Slice is required to be continuous, it can't be extended to
 	// another page. As such, the builder only works on PageCells but does
 	// allow the user to Init a builder from a PageLinkedList.
@@ -514,186 +523,6 @@
 		return iter.element;
 	}
 
-	/*
-	PageLinkedListIterator InitPageLinkedListIterator(
-		PageLinkedList *linkedList) {
-		return (PageLinkedListIterator) { .linkedList = linkedList };
-	}
-
-	Bool IterateNextCellArrayInPageLinkedList(
-		PageLinkedListIterator *iterator, size_t increaseAmount) {
-		if(
-			increaseAmount == 0 ||
-			iterator->linkedList->firstCellArray == NULL
-		) { return FALSE; }
-
-		if(iterator->currentCellArray == NULL) {
-			iterator->currentCellArray = iterator->linkedList->firstCellArray;
-			increaseAmount--;
-		}
-
-		for(
-			int i = 0;
-			iterator->currentCellArray != NULL && i < increaseAmount;
-			i++) {
-			iterator->currentCellArray = (
-				iterator->currentCellArray->nextCellArray);
-		}
-
-		if(iterator->currentCellArray == NULL) { return FALSE; }
-		return TRUE;
-	}
-
-	Bool IterateNextCellInPageLinkedList(
-		PageLinkedListIterator *iterator, size_t increaseAmount) {
-		if(increaseAmount == 0) { return FALSE; }
-		if(iterator->currentCell == NULL) {
-			if(
-				iterator->currentCellArray == NULL &&
-				!IterateNextCellArrayInPageLinkedList(iterator, 1)
-			) { return FALSE; }
-
-			iterator->currentCell = PageCellArrayFirstCell(
-				iterator->currentCellArray);
-
-			increaseAmount--;
-		}
-
-		iterator->currentCellIndex += increaseAmount;
-
-		// NOTE: Since the current cell index starts at the first cell and
-		// amount accounts the first cell array (for consistency with
-		// PageCell, since they are two sides of the same coin), subtracting
-		// by two is the only solution I could come up with that would keep
-		// this consistency.
-		if(
-			iterator->currentCellIndex >
-			iterator->currentCellArray->cellAmount - 2) {
-
-			// NOTE: This is a while loop that goes through the cells one by
-			// one since assumptions about each individual page cell amount
-			// can't be made without creating bugs.
-			while(
-				iterator->currentCellIndex >
-				iterator->currentCellArray->cellAmount - 2) {
-				iterator->currentCellIndex -= (
-					iterator->currentCellArray->cellAmount - 1);
-
-				if(!IterateNextCellArrayInPageLinkedList(iterator, 1)) {
-					return FALSE;
-				}
-			}
-
-			iterator->currentCell = PageCellArrayFirstCell(
-				iterator->currentCellArray);
-
-			iterator->currentCell += iterator->currentCellIndex;
-			return TRUE;
-		}
-
-		iterator->currentCell += increaseAmount;
-		return TRUE;
-	}
-
-	Bool IterateNextInPageLinkedList(
-		PageLinkedListIterator *iterator, size_t increaseAmount
-	) {
-		if(increaseAmount == 0) { return FALSE; }
-		if(iterator->currentElement == NULL) {
-			if(
-				iterator->currentCell == NULL &&
-				!IterateNextCellInPageLinkedList(iterator, 1)
-			) { return FALSE; }
-
-			increaseAmount--;
-		}
-
-		iterator->currentElementIndex += increaseAmount;
-		if(iterator->currentElementIndex > iterator->currentCell->amount - 1) {
-
-			// NOTE: This is a while loop that goes through the cell's elements
-			// one by one since assumptions about each individual page cell
-			// amount can't be made without creating bugs.
-			while(
-				iterator->currentElementIndex >
-				iterator->currentCell->amount - 1
-			) {
-				iterator->currentElementIndex -= iterator->currentCell->amount;
-				if(!IterateNextCellInPageLinkedList(iterator, 1)) {
-					return FALSE;
-				}
-			}
-		}
-
-		iterator->currentElement = &iterator->currentCell->buffer[
-			iterator->linkedList->defaultBytesPerElement *
-			iterator->currentElementIndex];
-
-		return TRUE;
-	}
-
-	PageCell PageCellFromPageLinkedList(PageLinkedList *linkedList) {
-		size_t totalSize = GetTotalSizeForPageLinkedList(linkedList);
-		PageCell result = {
-			.amount = totalSize, .cap = totalSize,
-
-			// NOTE: Since converting a PageLinkedList to a PageCell
-			// means losing information about individual bytesPerElement for
-			// individual PageCells, the defaultBytesPerElement is used.
-			.bytesPerElement = linkedList->defaultBytesPerElement,
-			.buffer = PAGE_LINKED_LIST_INIT_PAGE(totalSize)
-		};
-
-		size_t currentIndex = 0;
-		PageLinkedListIterator iterator = InitPageLinkedListIterator(
-			linkedList);
-
-		while(IterateNextCellInPageLinkedList(&iterator, 1)) {
-			size_t byteAmount = (
-				linkedList->defaultBytesPerElement *
-				iterator.currentCell->amount);
-
-			memcpy(
-				&result.buffer[currentIndex],
-				&iterator.currentCell->buffer[0],
-				byteAmount);
-
-			currentIndex += byteAmount;
-		}
-
-		return result;
-	}
-
-	// TODO: This function will count the total amount of elements, which for
-	// varying bytesPerElement, will be an issue. Should have
-	// GetTotalElementAmountForPageLinkedList() and
-	// GetTotalByteAmountForPageLinkedList().
-	size_t GetTotalSizeForPageLinkedList(PageLinkedList *linkedList) {
-		size_t result = 0;
-		PageLinkedListIterator iterator = InitPageLinkedListIterator(
-			linkedList);
-
-		while(IterateNextCellInPageLinkedList(&iterator, 1)) {
-			result += iterator.currentCell->amount;
-		}
-
-		return result;
-	}
-
-	uint8_t *GetViaIndexForPageLinkedList(
-		PageLinkedList *linkedList, size_t index) {
-		PageLinkedListIterator iterator = InitPageLinkedListIterator(
-			linkedList);
-
-		// NOTE: Since PageLinkedListIterator can be initalized with a yet
-		// to be initalized PageLinkedList. Calling PageLinkedListNext...()
-		// will initalize its corresponding iteration index and element/cell/
-		// cell array and decrease the amount to iterate by 1.
-		if(!IterateNextInPageLinkedList(&iterator, index + 1)) { return NULL; }
-		return iterator.currentElement;
-	}
-	*/
-
 	void CopySliceRefToRef(SliceRef srcRef, SliceRef destRef) {
 		if(srcRef.byteAmount != destRef.byteAmount) { return; }
 
@@ -709,7 +538,6 @@
 		destRef.zeroByteAmount = 1;
 	}
 
-	/*
 	static Slice *InitSliceFromData(
 		uint8_t *sliceAsData, size_t byteAmount, size_t prevByteAmount) {
 		if(sliceAsData == NULL) { return NULL; }
@@ -727,7 +555,6 @@
 		return InitSliceFromData(
 			sliceAsData, byteAmount, cell->amount - cell->prevAmount);
 	}
-	*/
 
 	Bool AreSliceRefsEqual(SliceRef a, SliceRef b) {
 		if(
@@ -742,14 +569,12 @@
 		return TRUE;
 	}
 
-	/*
 	SliceRef SliceIntoRef(Slice *element) {
 		return (SliceRef) {
 			.byteAmount = element->byteAmount,
 			.buffer = &element->buffer[0]
 		};
 	}
-	*/
 
 	SliceRef SliceRefFromCString(uint8_t *string) {
 		int stringCharAmount = 0;
@@ -763,15 +588,9 @@
 		};
 	}
 
-
-	/*
 	// For PageLinkedList.
 	Slice *AddSliceToPageLinkedList(
 		PageLinkedList *linkedList, size_t bufferByteAmount) {
-		if(linkedList->defaultBytesPerElement != sizeof(uint8_t)) {
-			return NULL;
-		}
-
 		size_t sliceByteAmount = ByteAmountForSlice(bufferByteAmount);
 		uint8_t *sliceAsData = AddToPageLinkedList(
 			linkedList, sliceByteAmount);
@@ -782,7 +601,7 @@
 	}
 
 	// For PageLinkedListIterator.
-	Bool IterateNextSliceInPageLinkedList(
+	Bool NextSliceInPageLinkedListIter(
 		PageLinkedListIterator *iterator, size_t increaseAmount) {
 		if(iterator->currentElement == NULL) {
 			if(!IterateNextInPageLinkedList(iterator, 1)) { return FALSE; }
@@ -838,7 +657,7 @@
 		};
 	}
 
-
+	/*
 	SliceBuilder InitSliceBuilderFromPageCell(PageCell *cell) {
 		if(cell->bytesPerElement != sizeof(uint8_t)) {
 			return (SliceBuilder) { 0 };
