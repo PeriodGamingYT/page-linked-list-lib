@@ -13,10 +13,6 @@
 	#pragma comment(lib, "ntdll.lib")
 
 	#include <stdint.h>
-
-	#define PAGE_LINKED_LIST_INIT_PAGE_FUNC InitPage
-	#define PAGE_LINKED_LIST_DEINIT_PAGE_FUNC DeinitPage
-	#define PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC BytesInPage
 	#include <page-linked-list.h>
 
 	// Misc. macros.

@@ -12,7 +12,9 @@ int main() {
 	PageLinkedList linkedList = InitPageLinkedList(
 		USE_DEFAULT_CAP, sizeof(int)); {
 		for(int i = 0; i < 200000; i++) {
-			int *element = AddElementsToPageLinkedList(&linkedList, 1);
+			int *element = (int *)(AddElementsToPageLinkedList(
+				&linkedList, 1));
+
 			*element = i;
 		}
 
@@ -34,7 +36,7 @@ int main() {
 			// NOTE: This print statement won't necessarily slow the program
 			// down, but it can clog up the terminal output buffer. As such,
 			// it is commented out by default.
-			// printf("%d\n", *element);
+			printf("%d\n", *element);
 		}
 
 		printf(
@@ -60,7 +62,7 @@ int main() {
 		}
 
 		PageLinkedListIter iter = InitPageLinkedListIter(&linkedList);
-		while(NextSliceInPageLinkedList(&iter, 1)) {
+		while(NextSliceInLinkedListIter(&iter, 1)) {
 			Slice *element = (Slice *)(iter.element);
 
 			// NOTE: This is commented out because printing all these out takes
