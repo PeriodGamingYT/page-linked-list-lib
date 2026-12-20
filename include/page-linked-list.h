@@ -142,9 +142,13 @@
 		uint8_t byteAmount, prevByteAmount, buffer[];
 	} Slice;
 
-	size_t GetBufferByteAmountInSlice(size_t);
+	#define MAX_SLICE_BYTE_AMOUNT 255
+	#define MAX_SLICE_BUFFER_BYTE_AMOUNT \
+		(MAX_SLICE_BYTE_AMOUNT - sizeof(Slice))
+
+	size_t BufferByteAmountInSlice(size_t);
 	size_t ByteAmountInSlice(size_t);
-	size_t GetStringByteAmountInSlice(size_t);
+	size_t StringByteAmountInSlice(size_t);
 
 	// NOTE: The input for the byte amount does not include the null
 	// terminator.
@@ -156,6 +160,9 @@
 			uint8_t byteAmount, prevByteAmount, elementByteAmount;
 			uint16_t elementAmount, elementCap;
 			struct PageHeader *prev, *next;
+
+			// NOTE: This is so that slices can put in a prevByteAmount.
+			uint8_t *lastElementsAdded;
 		};
 	}; } PageHeader;
 
@@ -262,10 +269,7 @@
 	// spaced out, it must go through the elements one by one and not make
 	// any assumptions about spacing. As such, it's advised to use this
 	// function sparingly as it can cause performance issues.
-	//
-	// TODO: Transferring a slice to a new page, since this opens room, perhaps
-	// a slab allocator is in order too?
-	Slice *GetSliceFromIndexForPageLinkedList(PageLinkedList *, size_t);
+	Slice *NthSliceInPageLinkedList(PageLinkedList *, size_t);
 
 	/*
 	// NOTE: Since Slice is required to be continuous, it can't be extended to
@@ -286,7 +290,7 @@
 // only the header part and then in another file include the implementation
 // part.
 #ifdef PAGE_LINKED_LIST_IMPL
-	size_t GetBufferByteAmountInSlice(size_t byteAmount) {
+	size_t BufferByteAmountInSlice(size_t byteAmount) {
 		if(byteAmount < sizeof(Slice)) { return 0; }
 		return byteAmount - sizeof(Slice);
 	}
@@ -295,10 +299,10 @@
 		return sizeof(Slice) + bufferByteAmount;
 	}
 
-	size_t GetStringByteAmountInSlice(size_t byteAmount) {
+	size_t StringByteAmountInSlice(size_t byteAmount) {
 		if(byteAmount < sizeof(Slice) + sizeof(uint8_t)) { return 0; }
 		return (
-			GetBufferByteAmountInSlice(byteAmount) -
+			BufferByteAmountInSlice(byteAmount) -
 			sizeof(uint8_t) // Null terminator.
 		);
 	}
@@ -373,12 +377,14 @@
 
 		uint8_t *result = NthElementInPage(header, header->elementAmount);
 		header->elementAmount += addAmount;
+		header->lastElementsAdded = result;
 		return result;
 	}
 
 
 	PageLinkedList InitPageLinkedList(
-		size_t pageByteCap, size_t elementByteAmount) {
+		size_t pageByteCap, size_t elementByteAmount
+	) {
 		if(pageByteCap == USE_DEFAULT_CAP) {
 			pageByteCap = PAGE_LINKED_LIST_BYTES_IN_PAGE_AMOUNT();
 		}
@@ -439,10 +445,11 @@
 		linkedList->tail = newTail;
 	}
 
+	// TODO?: Add elements across pages.
 	uint8_t *AddElementsToPageLinkedList(
-		PageLinkedList *linkedList, size_t elementAmount) {
+		PageLinkedList *linkedList, size_t elementAmount
+	) {
 		if(linkedList->head == NULL) { AddNewPageToLinkedList(linkedList); }
-
 		size_t elementAmountAfterAddition = (
 			linkedList->tail->elementAmount + elementAmount);
 
@@ -450,15 +457,13 @@
 			AddNewPageToLinkedList(linkedList);
 		}
 
-		uint8_t *result = NthElementInPage(
-			linkedList->tail, linkedList->tail->elementAmount);
-
-		linkedList->tail->elementAmount += elementAmount;
-		return result;
+		return AddElementsToPage(linkedList->tail, elementAmount);
 	}
 
+	// TODO?: Remove elements across pages.
 	void RemoveElementsFromPageLinkedList(
-		PageLinkedList *linkedList, size_t elementAmount) {
+		PageLinkedList *linkedList, size_t elementAmount
+	) {
 		while(linkedList->tail != NULL && elementAmount > 0) {
 			if(linkedList->tail->elementAmount > elementAmount) {
 				linkedList->tail->elementAmount -= elementAmount;
@@ -479,9 +484,9 @@
 		*iter = (PageLinkedListIter) { 0 };
 	}
 
-
 	Bool NextPageInLinkedListIter(
-		PageLinkedListIter *iter, size_t advancePageAmount) {
+		PageLinkedListIter *iter, size_t advancePageAmount
+	) {
 		if(iter->pageHeader == NULL && advancePageAmount >= 1) {
 			iter->pageHeader = iter->linkedList->head;
 			advancePageAmount--;
@@ -498,14 +503,16 @@
 	}
 
 	static void AdvanceFirstElementInPageForIter(
-		PageLinkedListIter *iter, size_t *advanceElementAmount) {
+		PageLinkedListIter *iter, size_t *advanceElementAmount
+	) {
 		iter->element = FirstElementInPage(iter->pageHeader);
 		iter->elementIndex = 0;
 		(*advanceElementAmount)--;
 	}
 
 	Bool NextElementInLinkedListIter(
-		PageLinkedListIter *iter, size_t advanceElementAmount) {
+		PageLinkedListIter *iter, size_t advanceElementAmount
+	) {
 		if(iter->pageHeader == NULL) {
 			NextPageInLinkedListIter(iter, 1);
 
@@ -577,7 +584,8 @@
 	}
 
 	uint8_t *NthElementInPageLinkedList(
-		PageLinkedList *linkedList, size_t index) {
+		PageLinkedList *linkedList, size_t index
+	) {
 		PageLinkedListIter iter = InitPageLinkedListIter(linkedList);
 
 		// NOTE: Since the first iteration will only load in the page, index
@@ -600,25 +608,6 @@
 		}
 
 		destRef.zeroByteAmount = 1;
-	}
-
-	static Slice *InitSliceFromData(
-		uint8_t *sliceAsData, size_t byteAmount, size_t prevByteAmount) {
-		if(sliceAsData == NULL) { return NULL; }
-
-		Slice *slice = (Slice *)(sliceAsData);
-		*slice = (Slice) {
-			.byteAmount = byteAmount, .prevByteAmount = prevByteAmount
-		};
-
-		return slice;
-	}
-
-	static Slice *InitSliceFromDataForPageHeader(
-		PageHeader *header, uint8_t *sliceAsData, size_t byteAmount) {
-		return InitSliceFromData(
-			sliceAsData,
-			byteAmount, header->byteAmount - header->prevByteAmount);
 	}
 
 	Bool AreSliceRefsEqual(SliceRef a, SliceRef b) {
@@ -655,7 +644,8 @@
 
 	// For PageLinkedList.
 	static size_t ElementAmountToFitByteAmount(
-		size_t elementByteAmount, size_t byteAmount) {
+		size_t elementByteAmount, size_t byteAmount
+	) {
 
 		// NOTE: I know that it's going to be 1 or 0 anyway; hopefully the
 		// compiler is smart enough to see that. This is kept for semantic
@@ -665,24 +655,39 @@
 	}
 
 	Slice *AddSliceToPageLinkedList(
-		PageLinkedList *linkedList, size_t bufferByteAmount) {
+		PageLinkedList *linkedList, size_t bufferByteAmount
+	) {
+		if(bufferByteAmount > MAX_SLICE_BUFFER_BYTE_AMOUNT) { return NULL; }
 		size_t sliceByteAmount = ByteAmountForSlice(bufferByteAmount);
 		size_t elementByteAmount = linkedList->tail == NULL
 			? linkedList->defaultElementByteAmount
 			: linkedList->tail->elementByteAmount;
 
+		size_t prevByteAmount = linkedList->tail == NULL
+			? 0 : (Slice *)(linkedList->tail->lastElementsAdded)->byteAmount;
 
-		uint8_t *sliceAsData = AddElementsToPageLinkedList(
+		Slice *slice = AddElementsToPageLinkedList(
 			linkedList,
 			ElementAmountToFitByteAmount(elementByteAmount, sliceByteAmount));
 
-		return InitSliceFromDataForPageHeader(
-			linkedList->tail, sliceAsData, sliceByteAmount);
+		*slice = (Slice) {
+			.byteAmount = sliceByteAmount, .prevByteAmount = prevByteAmount
+		};
+
+		return slice;
+	}
+
+	// TODO: Implement this.
+	void RemoveSlicesFromPageLinkedList(
+		PageLinkedList *linkedList, size_t sliceAmount
+	) {
+
 	}
 
 	// For PageLinkedListIter.
 	Bool NextSliceInLinkedListIter(
-		PageLinkedListIter *iter, size_t increaseAmount) {
+		PageLinkedListIter *iter, size_t increaseAmount
+	) {
 		if(iter->element == NULL) {
 			if(!NextElementInLinkedListIter(iter, 1)) { return FALSE; }
 			increaseAmount--;
@@ -701,16 +706,17 @@
 		return TRUE;
 	}
 
-	Slice *GetSliceFromIndexForPageLinkedList(
-		PageLinkedList *linkedList, size_t index) {
+	Slice *NthSliceInPageLinkedList(
+		PageLinkedList *linkedList, size_t index
+	) {
 		PageLinkedListIter iter = InitPageLinkedListIter(linkedList);
 		if(!NextSliceInLinkedListIter(&iter, index + 1)) { return NULL; }
 		return (Slice *)(iter.element);
 	}
 
 	// For PageHeader.
-	Slice *AddSliceToPage(
-		PageHeader *header, size_t bufferByteAmount) {
+	Slice *AddSliceToPage(PageHeader *header, size_t bufferByteAmount) {
+		if(bufferByteAmount > MAX_SLICE_BUFFER_BYTE_AMOUNT) { return NULL; }
 		size_t sliceByteAmount = ByteAmountForSlice(bufferByteAmount);
 		uint8_t *sliceAsData = AddElementsToPage(
 			header, ElementAmountToFitByteAmount(
@@ -742,7 +748,8 @@
 	}
 
 	uint8_t *BuildUponSliceBuilder(
-		SliceBuilder *builder, size_t byteAmount, uint8_t *src) {
+		SliceBuilder *builder, size_t byteAmount, uint8_t *src
+	) {
 		if(builder->slice == NULL) {
 			builder->slice = AddSliceToPage(builder->cell, 0);
 			if(builder->slice == NULL) { return NULL; }
@@ -762,7 +769,8 @@
 	}
 
 	uint8_t *BuildUponSliceBuilderWithRef(
-		SliceBuilder *builder, SliceRef ref) {
+		SliceBuilder *builder, SliceRef ref
+	) {
 		return BuildUponSliceBuilder(builder, ref.byteAmount, &ref.buffer[0]);
 	}
 	*/

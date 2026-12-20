@@ -51,12 +51,11 @@ int main() {
 			// NOTE: Since an element can have a maximum capacity of 255 bytes
 			// since the Slice's byteAmount is in uint8_t, testing
 			// should test elements up to 255 bytes big.
-			size_t bytesAmount = (i % 256) + 1;
+			size_t byteAmount = (i % (MAX_SLICE_BUFFER_BYTE_AMOUNT - 1)) + 1;
 			Slice *element = AddSliceToPageLinkedList(
-				&linkedList, bytesAmount
-			);
+				&linkedList, byteAmount);
 
-			for(int writeIndex = 0; writeIndex < bytesAmount; writeIndex++) {
+			for(int writeIndex = 0; writeIndex < byteAmount; writeIndex++) {
 				element->buffer[writeIndex] = writeIndex;
 			}
 		}
@@ -68,22 +67,25 @@ int main() {
 			// NOTE: This is commented out because printing all these out takes
 			// a fair bit of time, printing is slow (Thanks to Microslop!, see
 			// refterm).
-			// printf("%d\n", element->buffer[element->bytesAmount - 1]);
+			// printf("%d\n", element->buffer[BufferByteAmountInSlice(
+			// 	element->byteAmount) - 1]);
 		}
 
 		for(int i = 0; /* ... */; i += 1000) {
-			Slice *element = GetSliceFromIndexForPageLinkedList(&linkedList, i);
+			Slice *element = NthSliceInPageLinkedList(&linkedList, i);
 
 			if(element == NULL) { break; }
 
 			// NOTE: This print statement won't necessarily slow the program
 			// down, but it can clog up the terminal output buffer. As such,
 			// it is commented out by default.
-			// printf("%d\n", element->buffer[element->byteAmount - 1]);
+			// printf("%d\n", element->buffer[BufferByteAmountInSlice(
+			// 	element->byteAmount) - 1]);
 		}
 
-		SliceRef testRef = SliceIntoRef(
-			GetSliceFromIndexForPageLinkedList(&linkedList, 42));
+		// REMARK: The answer to life!
+		SliceRef testRef = SliceIntoRef(NthSliceInPageLinkedList(
+			&linkedList, 42));
 
 		printf(
 			"Test reference from a custom size element is:\n"
