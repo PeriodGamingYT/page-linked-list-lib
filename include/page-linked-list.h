@@ -545,7 +545,7 @@
 			}
 
 			// NOTE: Convert elementIndex to one-based by adding it by 1. Also
-			// adding by one when elementIndex is zero is also intentional,
+			// adding by 1 when elementIndex is zero is also intentional,
 			// since that implies that the iterator already advanced by 1
 			// element, and therefore going by the elementAmount will skip
 			// ahead by 1. If the end of the page is reached, then nothing
@@ -579,7 +579,11 @@
 	uint8_t *NthElementInPageLinkedList(
 		PageLinkedList *linkedList, size_t index) {
 		PageLinkedListIter iter = InitPageLinkedListIter(linkedList);
-		NextElementInLinkedListIter(&iter, index);
+
+		// NOTE: Since the first iteration will only load in the page, index
+		// 0 must have at least one iteration passed in. Likewise, every index,
+		// in order to be loaded in correctly, must also be added by 1.
+		NextElementInLinkedListIter(&iter, index + 1);
 		return iter.element;
 	}
 

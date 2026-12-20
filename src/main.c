@@ -25,7 +25,7 @@ int main() {
 			// NOTE: This is commented out because printing all these out takes
 			// a fair bit of time, printing is slow (Thanks to Microslop!, see
 			// refterm).
-			printf("%d\n", *(int *)(iter.element));
+			// printf("%d\n", *(int *)(iter.element));
 		}
 
 		for(int i = 0; /* ... */; i += 1000) {
@@ -36,7 +36,7 @@ int main() {
 			// NOTE: This print statement won't necessarily slow the program
 			// down, but it can clog up the terminal output buffer. As such,
 			// it is commented out by default.
-			printf("%d\n", *element);
+			// printf("%d\n", *element);
 		}
 
 		printf(
@@ -92,7 +92,7 @@ int main() {
 			testRef.buffer[
 
 				// NOTE: Since Slice.byteAmount encompasses the whole of the
-				// slice, including sturct properties brought in by Slice,
+				// slice, including struct properties brought in by Slice,
 				// need to be accounted for.
 				testRef.byteAmount - 1 - sizeof(Slice)]);
 	} DeinitPageLinkedList(&linkedList);
