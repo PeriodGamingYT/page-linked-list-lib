@@ -25,7 +25,7 @@ int main() {
 			// NOTE: This is commented out because printing all these out takes
 			// a fair bit of time, printing is slow (Thanks to Microslop!, see
 			// refterm).
-			// printf("%d\n", *(int *)(iter.currentElement));
+			printf("%d\n", *(int *)(iter.element));
 		}
 
 		for(int i = 0; /* ... */; i += 1000) {
@@ -79,7 +79,7 @@ int main() {
 			// NOTE: This print statement won't necessarily slow the program
 			// down, but it can clog up the terminal output buffer. As such,
 			// it is commented out by default.
-			// printf("%d\n", element->buffer[element->bytesAmount - 1]);
+			// printf("%d\n", element->buffer[element->byteAmount - 1]);
 		}
 
 		SliceRef testRef = SliceIntoRef(

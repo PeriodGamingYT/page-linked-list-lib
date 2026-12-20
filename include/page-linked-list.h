@@ -533,7 +533,7 @@
 				// index $i implies a size of at least $i + 1. Since size
 				// comparisons are dealt in one-based numbers as convention, I
 				// account for this by adding elementIndex (zero-based) by 1.
-				(iter->elementIndex + 1) + advanceElementAmount <
+				(iter->elementIndex + 1) + advanceElementAmount <=
 				iter->pageHeader->elementAmount
 			) {
 				iter->element += (
@@ -544,17 +544,23 @@
 				return TRUE;
 			}
 
-			// NOTE: Dealing with design choice consequence: Whenever a
-			// page is in the iterator's properties, it will always have
-			// advanced into the page by at least one element. So, if you
-			// want to skip the page, you will advance by 1 less than the
-			// number of elements in that page.
-			advanceElementAmount -= iter->pageHeader->elementAmount - 1;
+			// NOTE: Convert elementIndex to one-based by adding it by 1. Also
+			// adding by one when elementIndex is zero is also intentional,
+			// since that implies that the iterator already advanced by 1
+			// element, and therefore going by the elementAmount will skip
+			// ahead by 1. If the end of the page is reached, then nothing
+			// is subtracted off since that will happen when the new page is
+			// loaded in.
+			advanceElementAmount -= iter->pageHeader->elementAmount - (
+				iter->elementIndex + 1);
+
 			iter->pageHeader = iter->pageHeader->next;
 			if(iter->pageHeader == NULL) {
 				DeinitPageLinkedListIter(iter);
 				break;
 			}
+
+			AdvanceFirstElementInPageForIter(iter, &advanceElementAmount);
 		}
 
 		return iter->pageHeader != NULL;
