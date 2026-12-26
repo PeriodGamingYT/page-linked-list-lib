@@ -106,7 +106,7 @@ int main() {
 			"String \"%*s\" is %zd bytes long\n",
 
 			// REMARK: cl demands an int for whatever reason.
-			(int)(testRef.byteAmount), testRef.buffer,
+			(int)(StringByteAmountInSlice(testRef.byteAmount)), testRef.buffer,
 			testRef.byteAmount
 		);
 	}

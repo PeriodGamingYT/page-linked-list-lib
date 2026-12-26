@@ -371,7 +371,9 @@
 	}
 
 	uint8_t *AddElementsToPage(PageHeader *header, size_t addAmount) {
-		if(header->elementAmount + addAmount >= header->elementCap) {
+
+		// TODO?: See if changing ">=" to ">" causes problems.
+		if(header->elementAmount + addAmount > header->elementCap) {
 			return NULL;
 		}
 
@@ -408,7 +410,8 @@
 	}
 
 	PageHeader *AddPageToLinkedList(
-		PageLinkedList *linkedList, PageHeader *header) {
+		PageLinkedList *linkedList, PageHeader *header
+	) {
 		if(linkedList->head == NULL) {
 			linkedList->head = header;
 		}
@@ -445,18 +448,26 @@
 		linkedList->tail = newTail;
 	}
 
+	static void AccomodateForNewElementsInPageLinkedList(
+		PageLinkedList *linkedList, size_t elementAmount
+	) {
+		if(linkedList->head == NULL) { AddNewPageToLinkedList(linkedList); }
+		PageHeader *tail = linkedList->tail;
+		size_t elementAmountAfterAddition = (
+			tail->elementAmount + elementAmount);
+
+		if(
+			tail->elementCap <
+			tail->elementAmount + elementAmountAfterAddition) {
+			AddNewPageToLinkedList(linkedList);
+		}
+	}
+
 	// TODO?: Add elements across pages.
 	uint8_t *AddElementsToPageLinkedList(
 		PageLinkedList *linkedList, size_t elementAmount
 	) {
-		if(linkedList->head == NULL) { AddNewPageToLinkedList(linkedList); }
-		size_t elementAmountAfterAddition = (
-			linkedList->tail->elementAmount + elementAmount);
-
-		if(linkedList->tail->elementCap < elementAmountAfterAddition) {
-			AddNewPageToLinkedList(linkedList);
-		}
-
+		AccomodateForNewElementsInPageLinkedList(linkedList, elementAmount);
 		return AddElementsToPage(linkedList->tail, elementAmount);
 	}
 
@@ -657,31 +668,21 @@
 	Slice *AddSliceToPageLinkedList(
 		PageLinkedList *linkedList, size_t bufferByteAmount
 	) {
-		if(bufferByteAmount > MAX_SLICE_BUFFER_BYTE_AMOUNT) { return NULL; }
-		size_t sliceByteAmount = ByteAmountForSlice(bufferByteAmount);
-		size_t elementByteAmount = linkedList->tail == NULL
-			? linkedList->defaultElementByteAmount
-			: linkedList->tail->elementByteAmount;
+		AccomodateForNewElementsInPageLinkedList(
+			linkedList, ElementAmountToFitByteAmount(
+				linkedList->tail == NULL
+					? linkedList->defaultElementByteAmount
+					: linkedList->tail->elementByteAmount,
 
-		size_t prevByteAmount = linkedList->tail == NULL
-			? 0 : (Slice *)(linkedList->tail->lastElementsAdded)->byteAmount;
+				ByteAmountForSlice(bufferByteAmount)));
 
-		Slice *slice = AddElementsToPageLinkedList(
-			linkedList,
-			ElementAmountToFitByteAmount(elementByteAmount, sliceByteAmount));
-
-		*slice = (Slice) {
-			.byteAmount = sliceByteAmount, .prevByteAmount = prevByteAmount
-		};
-
-		return slice;
+		return AddSliceToPage(linkedList->tail, bufferByteAmount);
 	}
 
-	// TODO: Implement this.
 	void RemoveSlicesFromPageLinkedList(
 		PageLinkedList *linkedList, size_t sliceAmount
 	) {
-
+		// TODO: Implement this.
 	}
 
 	// For PageLinkedListIter.
@@ -718,12 +719,18 @@
 	Slice *AddSliceToPage(PageHeader *header, size_t bufferByteAmount) {
 		if(bufferByteAmount > MAX_SLICE_BUFFER_BYTE_AMOUNT) { return NULL; }
 		size_t sliceByteAmount = ByteAmountForSlice(bufferByteAmount);
-		uint8_t *sliceAsData = AddElementsToPage(
-			header, ElementAmountToFitByteAmount(
-				header->elementByteAmount, sliceByteAmount));
+		size_t prevByteAmount = header->lastElementsAdded == NULL
+			? 0 : ((Slice *)(header->lastElementsAdded))->byteAmount;
 
-		return InitSliceFromDataForPageHeader(
-			header, sliceAsData, sliceByteAmount);
+		Slice *slice = (Slice *)(AddElementsToPage(
+			header, ElementAmountToFitByteAmount(
+				header->elementByteAmount, sliceByteAmount)));
+
+		*slice = (Slice) {
+			.byteAmount = sliceByteAmount, .prevByteAmount = prevByteAmount
+		};
+
+		return slice;
 	}
 
 	SliceRef SliceRefFromPageHeader(PageHeader *header) {
