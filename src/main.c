@@ -48,9 +48,10 @@ int main() {
 	linkedList = InitPageLinkedList(USE_DEFAULT_CAP, sizeof(uint8_t)); {
 		for(int i = 0; i < 200000; i++) {
 
-			// NOTE: Since an element can have a maximum capacity of 255 bytes
-			// since the Slice's byteAmount is in uint8_t, testing
-			// should test elements up to 255 bytes big.
+			// NOTE: Since an element can have a maximum capacity of 255 bytes,
+			// the Slice's byteAmount is in uint8_t, testing should test
+			// elements up to 255 bytes big (In total, including the byte
+			// amount for the slice itself.
 			size_t byteAmount = (i % (MAX_SLICE_BUFFER_BYTE_AMOUNT - 1)) + 1;
 			Slice *element = AddSliceToPageLinkedList(
 				&linkedList, byteAmount);
@@ -100,18 +101,33 @@ int main() {
 	} DeinitPageLinkedList(&linkedList);
 
 	{
-		uint8_t *testString = "Hello, world!";
-		SliceRef testRef = SliceRefFromCString(&testString[0]);
+
+		// NOTE: This only works for string constants, since they are in a
+		// constant pool of some sort (Likely .bss).
+		SliceRef testRef = SliceRefFromCString("Hello, World!");
 		printf(
 			"String \"%*s\" is %zd bytes long\n",
 
 			// REMARK: cl demands an int for whatever reason.
 			(int)(StringByteAmountInSlice(testRef.byteAmount)), testRef.buffer,
-			testRef.byteAmount
-		);
+			testRef.byteAmount);
 	}
 
-	// TODO: Test SliceBuilder.
+	// NOTE: This is a test suite using SliceBuilder.
+	linkedList = InitPageLinkedList(USE_DEFAULT_CAP, sizeof(uint8_t)); {
+		SliceBuilder builder = InitSliceBuilder(&linkedList);
+		uint8_t startChar = 'A';
+		AddToSliceBuilder(&builder, sizeof(uint8_t), &startChar);
+		AddSliceRefToBuilder(&builder, SliceRefFromCString("Hello, "));
+		AddSliceRefToBuilder(&builder, SliceRefFromCString("world!"));
+
+		// NOTE: Null terminator, since we are building a string.
+		AddConstToSliceBuilder(&builder, sizeof(uint8_t), 0);
+
+		printf(
+			"Built a string that is %zd bytes long: \"%s\"\n",
+			builder.slice->byteAmount, &builder.slice->buffer[0]);
+	} DeinitPageLinkedList(&linkedList);
 
 	printf("\nPress enter to exit this program's console.\n");
 	getchar();

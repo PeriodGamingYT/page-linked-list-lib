@@ -271,19 +271,24 @@
 	// function sparingly as it can cause performance issues.
 	Slice *NthSliceInPageLinkedList(PageLinkedList *, size_t);
 
-	/*
 	// NOTE: Since Slice is required to be continuous, it can't be extended to
 	// another page. As such, the builder only works on PageHeaders but does
 	// allow the user to Init a builder from a PageLinkedList.
 	typedef struct SliceBuilder {
-		PageHeader *cell; Slice *slice;
+		PageHeader *header; Slice *slice;
 	} SliceBuilder;
 
 	SliceBuilder InitSliceBuilderFromPageHeader(PageHeader *);
 	SliceBuilder InitSliceBuilder(PageLinkedList *);
-	uint8_t *BuildUponSliceBuilder(SliceBuilder *, size_t, uint8_t *);
-	uint8_t *BuildUponSliceBuilderWithRef(SliceBuilder *, SliceRef);
-	*/
+
+	// NOTE: If src is empty, uninit memory is given back.
+	uint8_t *AddToSliceBuilder(SliceBuilder *, size_t, uint8_t *);
+	uint8_t *AddSliceRefToBuilder(SliceBuilder *, SliceRef);
+	uint8_t *AddSliceToBuilder(SliceBuilder *, Slice *);
+
+	// TODO?: Instead of just a uint8_t, use these for parameters:
+	// uint64_t value, size_t valueByteAmount, size_t valueAmount
+	uint8_t *AddConstToSliceBuilder(SliceBuilder *, uint8_t, size_t);
 #endif
 
 // NOTE: This is put outside of the guard clause because a user might include
@@ -740,25 +745,20 @@
 		};
 	}
 
-	/*
-	SliceBuilder InitSliceBuilderFromPageHeader(PageHeader *cell) {
-		if(cell->bytesPerElement != sizeof(uint8_t)) {
-			return (SliceBuilder) { 0 };
-		}
 
-		return (SliceBuilder) { .cell = cell };
+	SliceBuilder InitSliceBuilderFromPageHeader(PageHeader *header) {
+		return (SliceBuilder) { .header = header };
 	}
 
 	SliceBuilder InitSliceBuilder(PageLinkedList *linkedList) {
-		return InitSliceBuilderFromPageHeader(
-			PageHeaderArrayLastCell(linkedList->lastCellArray));
+		return InitSliceBuilderFromPageHeader(linkedList->tail);
 	}
 
-	uint8_t *BuildUponSliceBuilder(
+	uint8_t *AddToSliceBuilder(
 		SliceBuilder *builder, size_t byteAmount, uint8_t *src
 	) {
 		if(builder->slice == NULL) {
-			builder->slice = AddSliceToPage(builder->cell, 0);
+			builder->slice = AddSliceToPage(builder->header, 0);
 			if(builder->slice == NULL) { return NULL; }
 		}
 
@@ -767,7 +767,7 @@
 		// slice without having to add anything.
 		if(byteAmount == 0) { return NULL; }
 
-		uint8_t *result = AddToPageHeader(builder->cell, byteAmount);
+		uint8_t *result = AddToPageHeader(builder->header, byteAmount);
 		if(result == NULL) { return NULL; }
 
 		builder->slice->byteAmount += byteAmount;
@@ -775,10 +775,28 @@
 		return result;
 	}
 
-	uint8_t *BuildUponSliceBuilderWithRef(
-		SliceBuilder *builder, SliceRef ref
-	) {
-		return BuildUponSliceBuilder(builder, ref.byteAmount, &ref.buffer[0]);
+	uint8_t *AddSliceRefToBuilder(SliceBuilder *builder, SliceRef ref) {
+
+		// NOTE: Since strings are likely to be concatenated together, any null
+		// terminator is removed.
+		return AddToSliceBuilder(
+			builder, ref.byteAmount - ref.zeroByteAmount, &ref.buffer[0]);
 	}
-	*/
+
+	uint8_t *AddSliceToBuilder(SliceBuilder *builder, Slice *slice) {
+		return AddToSliceBuilder(
+			builder, slice->byteAmount, &slice->buffer[0]);
+	}
+
+	uint8_t *AddConstToSliceBuilder(
+		SliceBuilder *builder, uint8_t value, size_t byteAmount
+	) {
+
+		// NOTE: Won't return NULL necessarily, just will give back uninit
+		// memory.
+		uint8_t *result = AddToSliceBuilder(builder, byteAmount, NULL);
+		if(result == NULL) { return NULL; }
+		memset(&result[0], value, byteAmount);
+		return result;
+	}
 #endif
