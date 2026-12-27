@@ -217,6 +217,9 @@
 	// NOTE: The byteAmount of SliceRef will imitate the byteAmount for Slice
 	// in order to maintain compatability with Slice functions such as
 	// Get...AmountIn...(), and ByteAmountFor...().
+	//
+	// TODO: Find a better name for this, since this doesn't always have to
+	// do with slices, and acts more like a fat pointer.
 	typedef struct SliceRef {
 		size_t byteAmount;
 
@@ -252,6 +255,10 @@
 	// functions will use them.
 	Bool AreSliceRefsEqual(SliceRef, SliceRef);
 	SliceRef SliceIntoRef(Slice *);
+
+	// NOTE: Since this is pointing at a string, whether a constant or pointing
+	// to slice buffer, since it starts pointing at the string itself, no
+	// byte amount accomodating a slice is included.
 	SliceRef SliceRefFromCString(uint8_t *);
 
 	// NOTE: This suite of functions below will only work if .bytesPerElement
@@ -650,10 +657,10 @@
 		int stringCharAmount = 0;
 		for(; string[stringCharAmount] != 0; stringCharAmount++);
 		return (SliceRef) {
-			.byteAmount = ByteAmountForStringSlice(stringCharAmount),
+			.byteAmount = stringCharAmount + sizeof(uint8_t),
 
 			// NOTE: This is for the null terminator.
-			.zeroByteAmount = 1,
+			.zeroByteAmount = sizeof(uint8_t),
 			.buffer = &string[0]
 		};
 	}
@@ -751,6 +758,7 @@
 	}
 
 	SliceBuilder InitSliceBuilder(PageLinkedList *linkedList) {
+		if(linkedList->head == NULL) { AddNewPageToLinkedList(linkedList); }
 		return InitSliceBuilderFromPageHeader(linkedList->tail);
 	}
 
@@ -767,10 +775,15 @@
 		// slice without having to add anything.
 		if(byteAmount == 0) { return NULL; }
 
-		uint8_t *result = AddToPageHeader(builder->header, byteAmount);
+		uint8_t *result = AddElementsToPage(builder->header, byteAmount);
 		if(result == NULL) { return NULL; }
 
 		builder->slice->byteAmount += byteAmount;
+
+		// NOTE: having a non-null return if the user gives a NULL slice is
+		// intentional, since this means they can get uninitialized memory if
+		// they need it, as is the case with, for example,
+		// AddConstToSliceBuilder.
 		if(src != NULL) { memcpy(&result[0], &src[0], byteAmount); }
 		return result;
 	}
@@ -793,7 +806,8 @@
 	) {
 
 		// NOTE: Won't return NULL necessarily, just will give back uninit
-		// memory.
+		// memory which, since we are initializing it with a constant, doesn't
+		// matter to us anyway.
 		uint8_t *result = AddToSliceBuilder(builder, byteAmount, NULL);
 		if(result == NULL) { return NULL; }
 		memset(&result[0], value, byteAmount);

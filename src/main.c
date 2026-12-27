@@ -109,7 +109,7 @@ int main() {
 			"String \"%*s\" is %zd bytes long\n",
 
 			// REMARK: cl demands an int for whatever reason.
-			(int)(StringByteAmountInSlice(testRef.byteAmount)), testRef.buffer,
+			(int)(testRef.byteAmount - 1), testRef.buffer,
 			testRef.byteAmount);
 	}
 
@@ -122,10 +122,10 @@ int main() {
 		AddSliceRefToBuilder(&builder, SliceRefFromCString("world!"));
 
 		// NOTE: Null terminator, since we are building a string.
-		AddConstToSliceBuilder(&builder, sizeof(uint8_t), 0);
+		AddConstToSliceBuilder(&builder, 0, sizeof(uint8_t));
 
 		printf(
-			"Built a string that is %zd bytes long: \"%s\"\n",
+			"Built a string that is %d bytes long: \"%s\"\n",
 			builder.slice->byteAmount, &builder.slice->buffer[0]);
 	} DeinitPageLinkedList(&linkedList);
 
