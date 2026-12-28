@@ -1,18 +1,32 @@
 #ifndef PAGE_LINKED_LIST_H
 #define PAGE_LINKED_LIST_H
-
-	// TODO: Bounds-checks need to be implemented basically anywhere that
-	// deals with sizes and indices.
 	#define PAGE_LINKED_LIST_VERSION 5
 	#define PAGE_LINKED_LIST_IS_RELEASE 0
 
+	#if defined(PAGE_LINKED_LIST_INIT_PAGE_FUNC) && \
+		defined(PAGE_LINKED_LIST_DEINIT_PAGE_FUNC) && \
+		defined(PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC)
+		#define DONT_USE_DEFAULT_IMPL
+	#endif
+
+	#if defined(_WIN32) || defined(_WIN64)
+		#define USE_WINDOWS_API
+	#endif
+
+	#ifdef DONT_USE_DEFAULT_IMPL
+		#ifdef USE_WINDOWS_API
+			#define WIN32_LEAN_AND_MEAN
+			#include <windows.h>
+		#else
+			#include <sys/mman.h> // mmap(), munmap().
+			#include <unistd.h> // sysconf().
+		#endif
+	#endif
+
 	// NOTE: This single header library is based off of a Gist, whose URL is as
-	// follows:
+	// follows (But has significantly evolved since then):
 	// https://gist.github.com/PeriodGamingYT/75f921f7b66e05100ce1f35da6b51baf
-
-	//// Guard clauses to ensure user has given all appropriate information
-	//// needed for library to operate.
-
+	//
 	// NOTE: InitPage and DeinitPage's allocation mechanisms are changed
 	// during debugging so that address sanitizer can catch any leaks (malloc
 	// and free are intercepted when running with address sanitizer; this is
@@ -20,19 +34,22 @@
 	#ifndef PAGE_LINKED_LIST_INIT_PAGE_FUNC
 		#ifdef PAGE_LINKED_LIST_DEBUG_MODE
 			static uint8_t *DefaultInitPage(size_t byteAmount) {
-
-				// TODO: POSIX version of this would be using mmap().
-				return (uint8_t *)(VirtualAlloc(
-					NULL,
-					byteAmount,
-					MEM_RESERVE | MEM_COMMIT,
-					PAGE_READWRITE));
-			}
-		#else
-			static uint8_t *DefaultInitPage(size_t byteAmount) {
 				uint8_t *result = (uint8_t *)(malloc(byteAmount));
 				memset(result, 0, byteAmount);
 				return result;
+			}
+		#else
+			static uint8_t *DefaultInitPage(size_t byteAmount) {
+				#ifdef USE_WINDOWS_API
+					return (uint8_t *)(VirtualAlloc(
+						NULL, byteAmount,
+						MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+				#else
+					return (uint8_t *)(mmap(
+						NULL, byteAmount,
+						PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS,
+						-1, 0));
+				#endif
 			}
 		#endif
 
@@ -49,9 +66,12 @@
 		#else
 			static void DefaultDeinitPage(uint8_t **bufferPointer) {
 				if(*bufferPointer == NULL) { return; }
+				#ifdef USE_WINDOWS_API
+					VirtualFree(*bufferPointer, 0, MEM_RELEASE);
+				#else
+					munmap(*bufferPointer, 0);
+				#endif
 
-				// TODO: POSIX version of this would be using munmap().
-				VirtualFree(*bufferPointer, 0, MEM_RELEASE);
 				*bufferPointer = NULL;
 			}
 		#endif
@@ -61,11 +81,13 @@
 
 	#ifndef PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC
 		static size_t DefaultBytesInPage() {
-
-			// TODO: POSIX version of this would be using getconf().
-			SYSTEM_INFO systemInfo = { 0 };
-			GetSystemInfo(&systemInfo);
-			return (size_t)(systemInfo.dwPageSize);
+			#ifdef USE_WINDOWS_API
+				SYSTEM_INFO systemInfo = { 0 };
+				GetSystemInfo(&systemInfo);
+				return (size_t)(systemInfo.dwPageSize);
+			#else
+				return sysconf(_SC_PAGE_SIZE);
+			#endif
 		}
 
 		#define PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC DefaultBytesInPage
@@ -74,6 +96,7 @@
 
 	//// Base includes, defines, and typedefs.
 	#include <stdint.h>
+	#include <stdbool.h>
 
 	// NOTE: Spaces are included between functions to deliniate that the
 	// macros are not macros that take a form similar to that of a function.
@@ -87,9 +110,6 @@
 		PAGE_LINKED_LIST_BYTES_IN_PAGE_FUNC ()
 
 	#define USE_DEFAULT_CAP ((size_t)(-1))
-
-	typedef uint8_t Bool;
-
 
 	//// Single header structs and forward/unfilled function declarations.
 
@@ -203,8 +223,8 @@
 	// everything about an iterator lives solely on the stack.
 	PageLinkedListIter InitPageLinkedListIter(PageLinkedList *);
 	void DeinitPageLinkedListIter(PageLinkedListIter *);
-	Bool NextPageInLinkedListIter(PageLinkedListIter *, size_t);
-	Bool NextElementInLinkedListIter(PageLinkedListIter *, size_t);
+	bool NextPageInLinkedListIter(PageLinkedListIter *, size_t);
+	bool NextElementInLinkedListIter(PageLinkedListIter *, size_t);
 
 	size_t TotalElementAmountOfPageLinkedList(PageLinkedList *);
 	uint8_t *NthElementInPageLinkedList(PageLinkedList *, size_t);
@@ -253,7 +273,7 @@
 	// NOTE: These function's buffer pointers point back to their arguments.
 	// As such, ensure that they are readily available to whatever relevant
 	// functions will use them.
-	Bool AreSliceRefsEqual(SliceRef, SliceRef);
+	bool AreSliceRefsEqual(SliceRef, SliceRef);
 	SliceRef SliceIntoRef(Slice *);
 
 	// NOTE: Since this is pointing at a string, whether a constant or pointing
@@ -270,7 +290,7 @@
 
 	// For PageLinkedList.
 	Slice *AddSliceToPageLinkedList(PageLinkedList *, size_t);
-	Bool NextSliceInLinkedListIter(PageLinkedListIter*, size_t);
+	bool NextSliceInLinkedListIter(PageLinkedListIter*, size_t);
 
 	// NOTE: Since this function can't assume that all elements will be evenly
 	// spaced out, it must go through the elements one by one and not make
@@ -375,6 +395,7 @@
 	}
 
 	uint8_t *NthElementInPage(PageHeader *header, size_t index) {
+		if(header->index >= header->elementAmount) { return NULL; }
 		return &FirstElementInPage(header)[index * header->elementByteAmount];
 	}
 
@@ -383,8 +404,6 @@
 	}
 
 	uint8_t *AddElementsToPage(PageHeader *header, size_t addAmount) {
-
-		// TODO?: See if changing ">=" to ">" causes problems.
 		if(header->elementAmount + addAmount > header->elementCap) {
 			return NULL;
 		}
@@ -460,6 +479,7 @@
 		linkedList->tail = newTail;
 	}
 
+	// TODO?: Add elements across pages.
 	static void AccomodateForNewElementsInPageLinkedList(
 		PageLinkedList *linkedList, size_t elementAmount
 	) {
@@ -475,7 +495,6 @@
 		}
 	}
 
-	// TODO?: Add elements across pages.
 	uint8_t *AddElementsToPageLinkedList(
 		PageLinkedList *linkedList, size_t elementAmount
 	) {
@@ -483,7 +502,6 @@
 		return AddElementsToPage(linkedList->tail, elementAmount);
 	}
 
-	// TODO?: Remove elements across pages.
 	void RemoveElementsFromPageLinkedList(
 		PageLinkedList *linkedList, size_t elementAmount
 	) {
@@ -507,7 +525,7 @@
 		*iter = (PageLinkedListIter) { 0 };
 	}
 
-	Bool NextPageInLinkedListIter(
+	bool NextPageInLinkedListIter(
 		PageLinkedListIter *iter, size_t advancePageAmount
 	) {
 		if(iter->pageHeader == NULL && advancePageAmount >= 1) {
@@ -533,7 +551,7 @@
 		(*advanceElementAmount)--;
 	}
 
-	Bool NextElementInLinkedListIter(
+	bool NextElementInLinkedListIter(
 		PageLinkedListIter *iter, size_t advanceElementAmount
 	) {
 		if(iter->pageHeader == NULL) {
@@ -571,7 +589,7 @@
 					advanceElementAmount);
 
 				iter->elementIndex += advanceElementAmount;
-				return TRUE;
+				return true;
 			}
 
 			// NOTE: Convert elementIndex to one-based by adding it by 1. Also
@@ -633,17 +651,17 @@
 		destRef.zeroByteAmount = 1;
 	}
 
-	Bool AreSliceRefsEqual(SliceRef a, SliceRef b) {
+	bool AreSliceRefsEqual(SliceRef a, SliceRef b) {
 		if(
 			a.byteAmount != b.byteAmount ||
 			a.zeroByteAmount != b.zeroByteAmount
-		) { return FALSE; }
+		) { return false; }
 
 		for(int i = 0; i < a.byteAmount - sizeof(Slice); i++) {
-			if(a.buffer[i] != b.buffer[i]) { return FALSE; }
+			if(a.buffer[i] != b.buffer[i]) { return false; }
 		}
 
-		return TRUE;
+		return true;
 	}
 
 	SliceRef SliceIntoRef(Slice *element) {
@@ -694,15 +712,19 @@
 	void RemoveSlicesFromPageLinkedList(
 		PageLinkedList *linkedList, size_t sliceAmount
 	) {
-		// TODO: Implement this.
+		PageHeader *header = linkedList->tail;
+		Slice *slice = NULL;
+		for(int i = 0; header != NULL && i < sliceAmount; i++) {
+			Slice *nextSlice
+		}
 	}
 
 	// For PageLinkedListIter.
-	Bool NextSliceInLinkedListIter(
+	bool NextSliceInLinkedListIter(
 		PageLinkedListIter *iter, size_t increaseAmount
 	) {
 		if(iter->element == NULL) {
-			if(!NextElementInLinkedListIter(iter, 1)) { return FALSE; }
+			if(!NextElementInLinkedListIter(iter, 1)) { return false; }
 			increaseAmount--;
 		}
 
@@ -712,11 +734,11 @@
 				iter, ElementAmountToFitByteAmount(
 					iter->pageHeader->elementByteAmount, element->byteAmount))
 			) {
-				return FALSE;
+				return false;
 			}
 		}
 
-		return TRUE;
+		return true;
 	}
 
 	Slice *NthSliceInPageLinkedList(
