@@ -775,7 +775,10 @@
 		// slice without having to add anything.
 		if(byteAmount == 0) { return NULL; }
 
-		uint8_t *result = AddElementsToPage(builder->header, byteAmount);
+		uint8_t *result = AddElementsToPage(
+			builder->header, ElementAmountToFitByteAmount(
+				builder->header->elementByteAmount, byteAmount));
+
 		if(result == NULL) { return NULL; }
 
 		builder->slice->byteAmount += byteAmount;
